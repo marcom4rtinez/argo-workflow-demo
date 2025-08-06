@@ -1,0 +1,50 @@
+apiVersion: argoproj.io/v1
+kind: Workflow
+metadata:
+  generateName: ping-aggregation-
+spec:
+  entrypoint: main
+  templates:
+    - name: main
+      steps:
+        - - name: ping-hosts
+            template: ping
+            arguments:
+              parameters:
+                - name: ip
+                  value: "{{item}}"
+            withItems:
+              - 8.8.8.8
+              - 1.1.1.1
+        - - name: aggregate-results
+            template: aggregate
+            arguments:
+              parameters:
+                - name: results
+                  value: "{{steps.ping-hosts.outputs.parameters.result}}"
+
+    - name: ping
+      inputs:
+        parameters:
+          - name: ip
+      script:
+        image: alpine
+        command: [sh]
+        source: |
+          result=$(ping -c 3 {{inputs.parameters.ip}} || echo "Failed to ping")
+          echo "$result" > /tmp/result.txt
+      outputs:
+        parameters:
+          - name: result
+            valueFrom:
+              path: /tmp/result.txt
+
+    - name: aggregate
+      inputs:
+        parameters:
+          - name: results
+      script:
+        image: python:3.9
+        command: [python]
+        source: |
+          print('''{{inputs.parameters.results}}''')

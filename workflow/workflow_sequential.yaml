@@ -1,0 +1,95 @@
+apiVersion: argoproj.io/v1
+kind: Workflow
+metadata:
+  generateName: random-number-aggregation-
+spec:
+  entrypoint: main
+  templates:
+    - name: main
+      steps:
+        - - name: generate-random-numbers
+            template: generate
+            arguments:
+              parameters:
+                - name: index
+                  value: "{{item}}"
+            withSequence:
+              count: 15
+        - - name: aggregate-results
+            template: aggregate
+            arguments:
+              parameters:
+                - name: numbers
+                  value: "{{steps.generate-random-numbers.outputs.parameters.result}}"
+        - - name: ping-hosts
+            template: ping
+            arguments:
+              parameters:
+                - name: ip
+                  value: "{{item}}"
+            withItems:
+              - 8.8.8.8
+              - 1.1.1.1
+        - - name: aggregate-ping
+            template: aggregate-ping
+            arguments:
+              parameters:
+                - name: results
+                  value: "{{steps.ping-hosts.outputs.parameters.result}}"
+
+    - name: generate
+      inputs:
+        parameters:
+          - name: index
+      script:
+        image: python:3.9
+        command: [python]
+        source: |
+          import random
+          number = random.randint(1, 100)
+          with open("/tmp/output.txt", "w") as f:
+              f.write(str(number))
+      outputs:
+        parameters:
+          - name: result
+            valueFrom:
+              path: /tmp/output.txt
+
+    - name: aggregate
+      inputs:
+        parameters:
+          - name: numbers
+      script:
+        image: python:3.9
+        command: [python]
+        source: |
+          import json
+          numbers = json.loads('''{{inputs.parameters.numbers}}''')
+          result = ''.join(str(n) for n in numbers)
+          print("Concatenated Numbers:", result)
+
+    - name: ping
+      inputs:
+        parameters:
+          - name: ip
+      script:
+        image: alpine
+        command: [sh]
+        source: |
+          result=$(ping -c 3 {{inputs.parameters.ip}} || echo "Failed to ping")
+          echo "$result" > /tmp/result.txt
+      outputs:
+        parameters:
+          - name: result
+            valueFrom:
+              path: /tmp/result.txt
+
+    - name: aggregate-ping
+      inputs:
+        parameters:
+          - name: results
+      script:
+        image: python:3.9
+        command: [python]
+        source: |
+          print('''{{inputs.parameters.results}}''')
